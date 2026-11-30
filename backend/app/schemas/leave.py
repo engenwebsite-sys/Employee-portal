@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,6 +9,37 @@ class LeaveApply(BaseModel):
     start_date: date
     end_date: date
     reason: str = Field(min_length=3, max_length=500)
+
+
+class LeaveChangeReason(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class LeaveEdit(LeaveChangeReason):
+    leave_type: Literal["casual", "sick", "unpaid", "earned"]
+    start_date: date
+    end_date: date
+
+
+class LeaveChangeSnapshot(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    leave_type: str
+    start_date: date
+    end_date: date
+    days: int
+    status: str
+
+
+class LeaveChangeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    action: Literal["edited", "cancelled"]
+    reason: str
+    changed_by_email: str | None
+    created_at: datetime
+    previous: LeaveChangeSnapshot
+    current: LeaveChangeSnapshot
 
 
 class LeaveReview(BaseModel):
@@ -85,6 +116,7 @@ class LeaveRequestOut(BaseModel):
     status: str
     reviewed_by_email: Optional[str] = None
     review_comment: Optional[str] = None
+    hr_changes: list[LeaveChangeOut] = Field(default_factory=list)
     reviewed_at: Optional[datetime] = None
     created_at: datetime
     requires_hr_approval: bool = False

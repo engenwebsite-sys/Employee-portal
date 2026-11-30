@@ -2,11 +2,11 @@ from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.portal_date import portal_today
 from app.models.employee import Employee
-from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveStatus, LeaveType
+from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveRequestChange, LeaveStatus, LeaveType
 from app.models.user import Role, User
 from app.schemas.leave import (
     EmployeeLeaveDetailOut,
@@ -15,8 +15,13 @@ from app.schemas.leave import (
     LeaveAdjustmentOut,
     LeaveApply,
     LeaveBalanceOut,
+    LeaveChangeOut,
+    LeaveChangeSnapshot,
+    LeaveEdit,
     LeaveRequestOut,
 )
+
+ACTIVE_LEAVE_STATUSES = (LeaveStatus.PENDING.value, LeaveStatus.APPROVED.value)
 
 # Company annual leave quotas per calendar year (Jan 1 to Dec 31):
 # 10 Casual Leaves + 2 Sick Leaves = 12 Total Paid Days.
@@ -134,6 +139,7 @@ def to_leave_out(req: LeaveRequest, db: Session | None = None, *, viewer: User |
         status=req.status,
         reviewed_by_email=req.reviewed_by.email if req.reviewed_by else None,
         review_comment=req.review_comment,
+        hr_changes=[LeaveChangeOut.model_validate(change) for change in req.hr_changes],
         reviewed_at=req.reviewed_at,
         created_at=req.created_at,
         requires_hr_approval=(req.days >= 3),
@@ -146,6 +152,7 @@ def _base_leave_query():
     return select(LeaveRequest).options(
         joinedload(LeaveRequest.employee).joinedload(Employee.department),
         joinedload(LeaveRequest.reviewed_by),
+        selectinload(LeaveRequest.hr_changes).joinedload(LeaveRequestChange.changed_by),
     )
 
 
@@ -154,6 +161,8 @@ def get_balances_for_employee(
     employee_id: int,
     year: int | None = None,
     as_of: date | None = None,
+    *,
+    exclude_leave_id: int | None = None,
 ) -> list[LeaveBalanceOut]:
     check_date = as_of or portal_today()
     target_year = year or check_date.year
@@ -185,16 +194,15 @@ def get_balances_for_employee(
         adjustments_by_type[leave_type] += adjustment.days
     total_adjustments = sum(adjustments_by_type.values())
 
-    rows = list(
-        db.scalars(
-            select(LeaveRequest).where(
-                LeaveRequest.employee_id == employee_id,
-                LeaveRequest.end_date >= year_start,
-                LeaveRequest.start_date <= year_end,
-                LeaveRequest.status.in_([LeaveStatus.APPROVED.value, LeaveStatus.PENDING.value]),
-            )
-        ).all()
+    requests = select(LeaveRequest).where(
+        LeaveRequest.employee_id == employee_id,
+        LeaveRequest.end_date >= year_start,
+        LeaveRequest.start_date <= year_end,
+        LeaveRequest.status.in_(ACTIVE_LEAVE_STATUSES),
     )
+    if exclude_leave_id is not None:
+        requests = requests.where(LeaveRequest.id != exclude_leave_id)
+    rows = db.scalars(requests).all()
 
     used_by_type: dict[str, int] = {}
     pending_by_type: dict[str, int] = {}
@@ -254,52 +262,67 @@ def list_my_leaves(db: Session, user: User) -> list[LeaveRequest]:
     )
 
 
-def apply_leave(db: Session, user: User, payload: LeaveApply) -> LeaveRequest:
-    emp = _require_employee(user)
-    if payload.end_date < payload.start_date:
+def _working_days_for_request(start_date: date, end_date: date) -> int:
+    if end_date < start_date:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="End date cannot be earlier than start date.",
         )
 
-    days = count_working_days(payload.start_date, payload.end_date)
+    days = count_working_days(start_date, end_date)
     if days < 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The selected date range falls entirely on weekends (Sat/Sun). Leave is only required for working days (Mon-Fri).",
         )
 
-    db.scalar(select(Employee.id).where(Employee.id == emp.id).with_for_update())
+    return days
 
-    # Check overlapping pending/approved requests for the same employee
-    overlap = db.scalar(
-        select(LeaveRequest).where(
-            LeaveRequest.employee_id == emp.id,
-            LeaveRequest.status.in_([LeaveStatus.PENDING.value, LeaveStatus.APPROVED.value]),
-            LeaveRequest.start_date <= payload.end_date,
-            LeaveRequest.end_date >= payload.start_date,
-        )
+
+def _check_leave_overlap(
+    db: Session, employee_id: int, start_date: date, end_date: date, *, exclude_leave_id: int | None = None,
+) -> None:
+    overlap = select(LeaveRequest.id).where(
+        LeaveRequest.employee_id == employee_id,
+        LeaveRequest.status.in_(ACTIVE_LEAVE_STATUSES),
+        LeaveRequest.start_date <= end_date,
+        LeaveRequest.end_date >= start_date,
     )
-    if overlap:
+    if exclude_leave_id is not None:
+        overlap = overlap.where(LeaveRequest.id != exclude_leave_id)
+    if db.scalar(select(overlap.exists())):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="You already have a pending or approved leave overlapping those dates.",
         )
 
-    # Check balance based on accrual up to the requested leave date
-    for year in range(payload.start_date.year, payload.end_date.year + 1):
-        period_start = max(payload.start_date, date(year, 1, 1))
-        period_end = min(payload.end_date, date(year, 12, 31))
+
+def _check_leave_balance(
+    db: Session, employee_id: int, leave_type: str, start_date: date, end_date: date,
+    *, exclude_leave_id: int | None = None,
+) -> None:
+    for year in range(start_date.year, end_date.year + 1):
+        period_start = max(start_date, date(year, 1, 1))
+        period_end = min(end_date, date(year, 12, 31))
         period_days = count_working_days(period_start, period_end)
         if not period_days:
             continue
-        balances = get_balances_for_employee(db, emp.id, year=year, as_of=period_start)
-        balance = next((b for b in balances if b.leave_type == payload.leave_type), None)
+        balances = get_balances_for_employee(
+            db, employee_id, year=year, as_of=period_start, exclude_leave_id=exclude_leave_id,
+        )
+        balance = next((b for b in balances if b.leave_type == leave_type), None)
         if balance and balance.available is not None and period_days > balance.available:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Insufficient {balance.label} balance for {year}. Available: {balance.available} day(s).",
             )
+
+def apply_leave(db: Session, user: User, payload: LeaveApply) -> LeaveRequest:
+    emp = _require_employee(user)
+    days = _working_days_for_request(payload.start_date, payload.end_date)
+    db.scalar(select(Employee.id).where(Employee.id == emp.id).with_for_update())
+    _check_leave_overlap(db, emp.id, payload.start_date, payload.end_date)
+    _check_leave_balance(db, emp.id, payload.leave_type, payload.start_date, payload.end_date)
 
     req = LeaveRequest(
         employee_id=emp.id,
@@ -315,24 +338,58 @@ def apply_leave(db: Session, user: User, payload: LeaveApply) -> LeaveRequest:
     return db.scalar(_base_leave_query().where(LeaveRequest.id == req.id))
 
 
-def cancel_leave(db: Session, user: User, leave_id: int) -> LeaveRequest:
-    emp = _require_employee(user)
-    req = db.scalar(select(LeaveRequest).where(LeaveRequest.id == leave_id).with_for_update())
-    if not req:
+def _lock_active_leave(db: Session, leave_id: int) -> LeaveRequest:
+    employee_id = db.scalar(select(LeaveRequest.employee_id).where(LeaveRequest.id == leave_id))
+    if employee_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave request not found.")
-    if req.employee_id != emp.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only cancel your own leave requests.",
-        )
-    if req.status != LeaveStatus.PENDING.value:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only pending leave requests can be cancelled.",
-        )
-    req.status = LeaveStatus.CANCELLED.value
+
+    db.scalar(select(Employee.id).where(Employee.id == employee_id).with_for_update())
+    req = db.scalar(select(LeaveRequest).where(LeaveRequest.id == leave_id).with_for_update())
+    if req is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave request not found.")
+    if req.status not in ACTIVE_LEAVE_STATUSES:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This leave request is already {req.status}.")
+    return req
+
+
+def _save_leave_change(
+    db: Session, user: User, req: LeaveRequest, action: str, reason: str, previous: LeaveChangeSnapshot,
+) -> LeaveRequest:
+    db.add(LeaveRequestChange(
+        leave_request_id=req.id, action=action, reason=reason, changed_by_id=user.id,
+        previous=previous.model_dump(mode="json"),
+        current=LeaveChangeSnapshot.model_validate(req).model_dump(mode="json"),
+    ))
     db.commit()
     return db.scalar(_base_leave_query().where(LeaveRequest.id == req.id))
+
+
+def edit_leave(db: Session, user: User, leave_id: int, payload: LeaveEdit) -> LeaveRequest:
+    req = _lock_active_leave(db, leave_id)
+    days = _working_days_for_request(payload.start_date, payload.end_date)
+    if payload.leave_type == LeaveType.EARNED.value and req.leave_type != payload.leave_type:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose Casual, Sick, or Unpaid leave.")
+
+    _check_leave_overlap(db, req.employee_id, payload.start_date, payload.end_date, exclude_leave_id=req.id)
+    within_original_dates = req.start_date <= payload.start_date <= payload.end_date <= req.end_date
+    if payload.leave_type != req.leave_type or not within_original_dates or days > req.days:
+        _check_leave_balance(
+            db, req.employee_id, payload.leave_type, payload.start_date, payload.end_date, exclude_leave_id=req.id,
+        )
+
+    previous = LeaveChangeSnapshot.model_validate(req)
+    req.leave_type = payload.leave_type
+    req.start_date = payload.start_date
+    req.end_date = payload.end_date
+    req.days = days
+    return _save_leave_change(db, user, req, "edited", payload.reason, previous)
+
+
+def cancel_leave(db: Session, user: User, leave_id: int, reason: str) -> LeaveRequest:
+    req = _lock_active_leave(db, leave_id)
+    previous = LeaveChangeSnapshot.model_validate(req)
+    req.status = LeaveStatus.CANCELLED.value
+    return _save_leave_change(db, user, req, "cancelled", reason, previous)
 
 
 def list_approvals(db: Session, user: User, status_filter: str | None = None) -> list[LeaveRequest]:

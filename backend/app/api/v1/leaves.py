@@ -12,6 +12,8 @@ from app.schemas.leave import (
     LeaveAdjustmentOut,
     LeaveApply,
     LeaveBalanceOut,
+    LeaveChangeReason,
+    LeaveEdit,
     LeaveRequestOut,
     LeaveReview,
 )
@@ -20,6 +22,7 @@ from app.services.leave_service import (
     apply_leave,
     cancel_leave,
     create_leave_adjustment,
+    edit_leave,
     get_all_employees_leave_summary,
     get_balances_for_employee,
     get_employee_leave_detail,
@@ -59,14 +62,26 @@ def api_apply_leave(
     return to_leave_out(req, db=db)
 
 
+@router.patch("/{leave_id}", response_model=LeaveRequestOut)
+def api_edit_leave(
+    leave_id: int,
+    payload: LeaveEdit,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(Role.HR)),
+):
+    req = edit_leave(db, current_user, leave_id, payload)
+    return to_leave_out(req, db=db, viewer=current_user)
+
+
 @router.post("/{leave_id}/cancel", response_model=LeaveRequestOut)
 def api_cancel_leave(
     leave_id: int,
+    payload: LeaveChangeReason,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_active_user),
+    current_user: User = Depends(require_roles(Role.HR)),
 ):
-    req = cancel_leave(db, current_user, leave_id)
-    return to_leave_out(req, db=db)
+    req = cancel_leave(db, current_user, leave_id, payload.reason)
+    return to_leave_out(req, db=db, viewer=current_user)
 
 
 @router.get("/approvals", response_model=list[LeaveRequestOut])

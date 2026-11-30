@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import { useAuth } from "../context/AuthContext";
 import { portalDate } from "../lib/portalDate";
+import { isActiveLeave, LeaveChangeHistory, LeaveManagementActions, LeaveManagementDialog, TYPE_LABELS } from "./LeaveManagement";
 import {
   adjustEmployeeLeave,
   api,
@@ -15,13 +16,6 @@ const STATUS_STYLES = {
   approved: "bg-emerald-50 text-emerald-700 border border-emerald-200/60",
   rejected: "bg-rose-50 text-rose-700 border border-rose-200/60",
   cancelled: "bg-slate-100 text-slate-500 border border-slate-200/60",
-};
-
-const TYPE_LABELS = {
-  casual: "Casual Leave",
-  sick: "Sick Leave",
-  unpaid: "Unpaid Leave",
-  earned: "Earned Leave",
 };
 
 function calcWorkingDays(start, end) {
@@ -50,7 +44,8 @@ export default function Leaves() {
   const [balances, setBalances] = useState([]);
   const [myLeaves, setMyLeaves] = useState([]);
   const [approvals, setApprovals] = useState([]);
-  const [approvalFilter, setApprovalFilter] = useState("pending");
+  const [approvalFilter, setApprovalFilter] = useState(null);
+  const statusFilter = approvalFilter ?? (isHr ? "" : "pending");
   const [employeeSummaries, setEmployeeSummaries] = useState([]);
   const [empSearch, setEmpSearch] = useState("");
   const [selectedEmpId, setSelectedEmpId] = useState(null);
@@ -81,6 +76,8 @@ export default function Leaves() {
 
   const [reviewing, setReviewing] = useState(null);
   const [reviewComment, setReviewComment] = useState("");
+  const [managing, setManaging] = useState(null);
+  const [manageError, setManageError] = useState("");
 
   const dayPreview = useMemo(
     () => calcWorkingDays(form.start_date, form.end_date),
@@ -104,7 +101,7 @@ export default function Leaves() {
     try {
       const requests = [api("/leaves/balances"), api("/leaves/my")];
       if (canApprove) {
-        const qs = approvalFilter ? `?status=${approvalFilter}` : "";
+        const qs = statusFilter ? `?status=${statusFilter}` : "";
         requests.push(api(`/leaves/approvals${qs}`));
         requests.push(getEmployeeLeaveSummaries());
       }
@@ -119,7 +116,7 @@ export default function Leaves() {
     } finally {
       setLoading(false);
     }
-  }, [canApprove, approvalFilter]);
+  }, [canApprove, statusFilter]);
 
   async function openEmpModal(empId) {
     setSelectedEmpId(empId);
@@ -203,13 +200,42 @@ export default function Leaves() {
     }
   }
 
-  async function handleCancel(id) {
-    if (!window.confirm("Cancel this leave request?")) return;
+  function openManageDialog(req, action) {
+    setManageError("");
+    setManaging({ req, action });
+  }
+
+  async function handleManageSubmit(e) {
+    e.preventDefault();
+    if (!managing) return;
+    const { req, action } = managing;
+    const formData = new FormData(e.currentTarget);
+    const reason = String(formData.get("reason") ?? "").trim();
+    if (reason.length < 3) {
+      setManageError("Enter a reason with at least 3 characters.");
+      return;
+    }
+    setSubmitting(true);
+    setManageError("");
     try {
-      await api(`/leaves/${id}/cancel`, { method: "POST" });
+      const path = "/leaves/" + req.id;
+      if (action === "edit") {
+        await api(path, {
+          method: "PATCH",
+          body: {
+            leave_type: formData.get("leave_type"), start_date: formData.get("start_date"),
+            end_date: formData.get("end_date"), reason,
+          },
+        });
+      } else {
+        await api(path + "/cancel", { method: "POST", body: { reason } });
+      }
+      setManaging(null);
       await loadData();
     } catch (err) {
-      setError(err.message || "Could not cancel request.");
+      setManageError(err.message || "Could not update the leave request.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -305,7 +331,7 @@ export default function Leaves() {
                   : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
               }`}
             >
-              Approvals ({approvals.length})
+              {isHr ? "Leave Requests" : "Approvals"} ({approvals.length})
             </button>
           )}
           {canApprove && (
@@ -325,7 +351,8 @@ export default function Leaves() {
 
         {tab === "approvals" && canApprove && (
           <select
-            value={approvalFilter}
+            aria-label="Filter leave requests by status"
+            value={statusFilter}
             onChange={(e) => setApprovalFilter(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none"
           >
@@ -333,6 +360,7 @@ export default function Leaves() {
             <option value="">All requests</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         )}
 
@@ -393,6 +421,7 @@ export default function Leaves() {
                         </td>
                         <td className="px-3.5 py-2.5 text-slate-600 max-w-xs">
                           <div>{req.reason}</div>
+                          <LeaveChangeHistory changes={req.hr_changes} />
                           {req.team_conflict_count > 0 && (
                             <div className="mt-0.5 text-[10px] text-amber-700">
                               Overlapping leave requests: {req.team_conflict_count}
@@ -414,14 +443,8 @@ export default function Leaves() {
                           </span>
                         </td>
                         <td className="px-3.5 py-2.5 text-right">
-                          {req.status === "pending" ? (
-                            <button
-                              type="button"
-                              onClick={() => handleCancel(req.id)}
-                              className="rounded px-2 py-0.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                            >
-                              Cancel
-                            </button>
+                          {isHr && isActiveLeave(req) ? (
+                            <LeaveManagementActions request={req} onManage={openManageDialog} />
                           ) : (
                             <span className="text-slate-300">—</span>
                           )}
@@ -465,6 +488,7 @@ export default function Leaves() {
                       {req.reason}
                     </p>
 
+                    <LeaveChangeHistory changes={req.hr_changes} />
                     {req.team_conflict_count > 0 && (
                       <div className="text-[11px] text-amber-700">
                         Overlapping leave requests: {req.team_conflict_count}
@@ -477,17 +501,7 @@ export default function Leaves() {
                       </div>
                     )}
 
-                    {req.status === "pending" && (
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCancel(req.id)}
-                          className="rounded-md border border-rose-200/80 bg-rose-50/50 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100/60"
-                        >
-                          Cancel Request
-                        </button>
-                      </div>
-                    )}
+                    {isHr && isActiveLeave(req) && <LeaveManagementActions request={req} onManage={openManageDialog} />}
                   </article>
                 ))}
               </div>
@@ -535,6 +549,7 @@ export default function Leaves() {
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-600 max-w-sm">
                         <div>{req.reason}</div>
+                        <LeaveChangeHistory changes={req.hr_changes} />
                         {req.team_conflicts && req.team_conflicts.length > 0 && (
                           <div className="mt-1 rounded-md bg-amber-50 border border-amber-200/80 px-2 py-1 text-[10px] text-amber-800">
                             <span className="font-bold">⚠️ Team Conflict:</span>{" "}
@@ -586,6 +601,11 @@ export default function Leaves() {
                             {req.reviewed_by_email || "Done"}
                           </span>
                         )}
+                        {isHr && isActiveLeave(req) && (
+                          <div className="mt-1.5">
+                            <LeaveManagementActions request={req} onManage={openManageDialog} />
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -625,6 +645,7 @@ export default function Leaves() {
                     {req.reason}
                   </p>
 
+                  <LeaveChangeHistory changes={req.hr_changes} />
                   {req.team_conflicts && req.team_conflicts.length > 0 && (
                     <div className="rounded-md bg-amber-50 border border-amber-200/80 p-2 text-[10.5px] text-amber-800">
                       <span className="font-bold">⚠️ Team Conflict:</span>{" "}
@@ -662,6 +683,7 @@ export default function Leaves() {
                       </button>
                     </div>
                   )}
+                  {isHr && isActiveLeave(req) && <LeaveManagementActions request={req} onManage={openManageDialog} />}
                 </article>
               ))}
             </div>
@@ -1302,6 +1324,10 @@ export default function Leaves() {
             )}
           </div>
         </div>
+      )}
+      {isHr && managing && (
+        <LeaveManagementDialog request={managing.req} action={managing.action} pending={submitting} error={manageError}
+          onSubmit={handleManageSubmit} onClose={() => setManaging(null)} />
       )}
     </AppShell>
   );

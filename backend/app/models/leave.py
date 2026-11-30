@@ -2,7 +2,7 @@ from datetime import date, datetime
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import JSON, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -53,6 +53,26 @@ class LeaveRequest(Base):
 
     employee: Mapped["Employee"] = relationship()  # noqa: F821
     reviewed_by: Mapped[Optional["User"]] = relationship()  # noqa: F821
+    hr_changes: Mapped[list["LeaveRequestChange"]] = relationship(order_by="LeaveRequestChange.id.desc()")
+
+
+class LeaveRequestChange(Base):
+    __tablename__ = "leave_request_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    leave_request_id: Mapped[int] = mapped_column(ForeignKey("leave_requests.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(String(500))
+    previous: Mapped[dict] = mapped_column(JSON)
+    current: Mapped[dict] = mapped_column(JSON)
+    changed_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    changed_by: Mapped[Optional["User"]] = relationship()  # noqa: F821
+
+    @property
+    def changed_by_email(self) -> str | None:
+        return self.changed_by.email if self.changed_by else None
 
 
 class LeaveAdjustment(Base):
