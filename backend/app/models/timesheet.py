@@ -28,6 +28,7 @@ class TimesheetEntry(Base):
     status: Mapped[str] = mapped_column(String(30), default="In Progress")
     remarks: Mapped[Optional[str]] = mapped_column(Text)
     day_type: Mapped[str] = mapped_column(String(30), default="Working Day")
+    work_location: Mapped[str | None] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

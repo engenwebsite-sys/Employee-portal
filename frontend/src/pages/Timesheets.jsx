@@ -6,6 +6,7 @@ import { portalDate } from "../lib/portalDate";
 
 const STATUS_OPTIONS = ["In Progress", "Completed", "Blocked", "N/A"];
 const DAY_TYPE_OPTIONS = ["Working Day", "Week Off", "Holiday", "Leave", "Half Day"];
+const WORK_LOCATION_OPTIONS = ["Work From Home", "Work From Office", "Other"];
 const EMPTY_TASK = { project: "", task_description: "", status: "In Progress", duration_minutes: "" };
 const STATUS_STYLE = {
   Completed: "bg-emerald-50 text-emerald-700 border border-emerald-200/60",
@@ -164,6 +165,7 @@ export default function Timesheets() {
     tasks: [{ ...EMPTY_TASK }],
     remarks: "",
     day_type: "Working Day",
+    work_location: "",
   });
 
   const loadData = useCallback(async ({ showLoading = true } = {}) => {
@@ -272,6 +274,7 @@ export default function Timesheets() {
       tasks: [{ ...EMPTY_TASK }],
       remarks: "",
       day_type: "Working Day",
+      work_location: "",
     });
     setModalError("");
     setShowModal(true);
@@ -289,6 +292,7 @@ export default function Timesheets() {
       })) : [{ ...EMPTY_TASK }],
       remarks: entry.remarks || "",
       day_type: entry.day_type || "Working Day",
+      work_location: entry.work_location ?? "",
     });
     setModalError("");
     setShowModal(true);
@@ -322,6 +326,7 @@ export default function Timesheets() {
             })),
           remarks: form.remarks.trim() || null,
           day_type: form.day_type,
+          work_location: form.work_location || null,
         },
       });
       const savedMonth = saved.work_date.slice(0, 7);
@@ -372,6 +377,7 @@ export default function Timesheets() {
       "Task Time (minutes)",
       "Remarks",
       "Day Type",
+      "Work Location",
     ];
 
     const lines = [headers.map(csvEscape).join(",")];
@@ -389,6 +395,7 @@ export default function Timesheets() {
           r.tasks.map((task) => task.duration_minutes ?? "—").join("\n"),
           r.remarks || "",
           r.day_type,
+          r.work_location ?? "",
         ]
           .map(csvEscape)
           .join(",")
@@ -637,6 +644,7 @@ export default function Timesheets() {
                     <th className="min-w-32 px-3.5 py-2.5">Tasks</th>
                     <th className="px-3.5 py-2.5 min-w-[180px]">Remarks</th>
                     <th className="px-3.5 py-2.5 whitespace-nowrap">Type</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Work Location</th>
                     {tab === "my" && <th className="w-24 px-3.5 py-2.5 text-center">Actions</th>}
                   </tr>
                 </thead>
@@ -676,6 +684,9 @@ export default function Timesheets() {
                             {row.day_type}
                           </span>
                         </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-600">
+                          {row.work_location || "—"}
+                        </td>
                         {tab === "my" && (
                           <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
                             <TimesheetActions
@@ -688,7 +699,7 @@ export default function Timesheets() {
                       </tr>
                       {row.tasks.length > 0 && expandedEntries.has(row.id) && (
                         <tr className="bg-slate-50/80">
-                          <td colSpan={7} className="px-3.5 py-3">
+                          <td colSpan={8} className="px-3.5 py-3">
                             <TaskCards tasks={row.tasks} />
                           </td>
                         </tr>
@@ -732,18 +743,19 @@ export default function Timesheets() {
                     </div>
                   )}
 
-                  {tab === "my" && (
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {row.day_type}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="text-[10px] font-medium text-slate-500">
+                      {row.day_type}
+                      {row.work_location && <span className="ml-1.5 text-slate-700">· {row.work_location}</span>}
+                    </div>
+                    {tab === "my" && (
                       <TimesheetActions
                         date={row.work_date}
                         onEdit={() => openEdit(row)}
                         onDelete={() => handleDelete(row.id)}
                       />
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
@@ -819,6 +831,21 @@ export default function Timesheets() {
                   onChange={(e) => setForm({ ...form, logout_time: e.target.value })}
                   className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 outline-none focus:border-slate-400"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="timesheet-work-location" className="mb-1 block font-semibold text-slate-700">Work Location</label>
+                <select
+                  id="timesheet-work-location"
+                  value={form.work_location}
+                  onChange={(e) => setForm({ ...form, work_location: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 outline-none focus:border-slate-400"
+                >
+                  <option value="">Select work location (optional)</option>
+                  {WORK_LOCATION_OPTIONS.map((location) => (
+                    <option key={location} value={location}>{location}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="sm:col-span-2">

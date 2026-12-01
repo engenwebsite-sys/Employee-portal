@@ -1,5 +1,6 @@
 import calendar
 import io
+from copy import copy
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Optional
@@ -75,6 +76,9 @@ def generate_timesheet_excel(
     # 1. Update Sheet 1 Title
     ws = wb[wb.sheetnames[0]]
     ws.title = month_name
+    ws["J1"] = "Work Location"
+    ws["J1"]._style = copy(ws["I1"]._style)
+    ws.column_dimensions["J"].width = 23
 
     # 2. Update dynamic project suggestions in 'Lists' sheet if present
     if "Lists" in wb.sheetnames:
@@ -111,6 +115,7 @@ def generate_timesheet_excel(
         ws[f"A{row_idx}"] = curr_date
         ws[f"A{row_idx}"].number_format = "dd-mmm-yy"
         ws[f"B{row_idx}"] = curr_date.strftime("%a")
+        ws[f"J{row_idx}"]._style = copy(ws[f"I{row_idx}"]._style)
 
         entry = entries_map.get(curr_date)
         if entry:
@@ -130,6 +135,8 @@ def generate_timesheet_excel(
             _write_text(ws[f"H{row_idx}"], entry.remarks)
             day_type = entry.day_type or ("Week Off" if curr_date.weekday() in (5, 6) else "Working Day")
             _write_text(ws[f"I{row_idx}"], day_type)
+            if entry.work_location:
+                _write_text(ws[f"J{row_idx}"], entry.work_location)
         else:
             if curr_date.weekday() in (5, 6):
                 ws[f"I{row_idx}"] = "Week Off"

@@ -62,6 +62,7 @@ def to_timesheet_out(entry: TimesheetEntry) -> TimesheetEntryOut:
         status=entry.status,
         remarks=entry.remarks,
         day_type=entry.day_type,
+        work_location=entry.work_location,
         created_at=entry.created_at,
         updated_at=entry.updated_at,
     )
@@ -141,6 +142,8 @@ def upsert_timesheet(db: Session, user: User, payload: TimesheetEntryUpsert) -> 
         entry.tasks = [task.model_dump() for task in tasks]
     entry.remarks = payload.remarks.strip() if payload.remarks else None
     entry.day_type = payload.day_type.strip() or "Working Day"
+    if "work_location" in payload.model_fields_set:
+        entry.work_location = payload.work_location
     entry.updated_at = datetime.now(timezone.utc)
 
     db.commit()

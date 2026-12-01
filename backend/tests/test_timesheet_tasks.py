@@ -33,6 +33,7 @@ def test_daily_timesheet_preserves_existing_tasks_and_exports_each_task(client):
     })
     assert legacy.status_code == 201
     existing = legacy.json()
+    assert existing["work_location"] is None
     tasks = existing["tasks"] + [{
         "project": "Task test project B", "task_description": "Second project",
         "status": "Completed", "duration_minutes": 90,
@@ -41,19 +42,34 @@ def test_daily_timesheet_preserves_existing_tasks_and_exports_each_task(client):
     assert client.post(api, headers=headers, json={**day, "tasks": tasks}).status_code == 409
     restricted = {**tasks[1], "project": "Task test restricted"}
     assert client.post(api, headers=headers, json={**update, "tasks": [tasks[0], restricted]}).status_code == 422
-    saved = client.post(api, headers=headers, json=update)
+    assert client.post(api, headers=headers, json={**update, "work_location": "Unknown"}).status_code == 422
+    saved = client.post(api, headers=headers, json={**update, "work_location": "Work From Home"})
     assert saved.status_code == 201
     assert saved.json()["tasks"] == tasks
+    assert saved.json()["work_location"] == "Work From Home"
+    current = {**update, "expected_updated_at": saved.json()["updated_at"]}
+    omitted = client.post(api, headers=headers, json=current)
+    assert omitted.json()["work_location"] == "Work From Home"
     assert client.post(api, headers=headers, json=update).status_code == 409
     assert client.post(api, headers=headers, json=day).status_code == 409
     rows = client.get(f"{api}/my?month=2026-11", headers=headers).json()
     assert len(rows) == 1
     assert rows[0]["id"] == existing["id"]
     assert rows[0]["tasks"] == tasks
+    assert rows[0]["work_location"] == "Work From Home"
 
     exported = client.get(f"{api}/export-excel?month=2026-11", headers=headers)
     assert exported.status_code == 200
-    sheet = openpyxl.load_workbook(BytesIO(exported.content))["Task Details"]
+    workbook = openpyxl.load_workbook(BytesIO(exported.content))
+    assert workbook.worksheets[0]["J1"].value == "Work Location"
+    assert workbook.worksheets[0]["J18"].value == "Work From Home"
+    sheet = workbook["Task Details"]
     assert sheet["C2"].value == "Existing task"
     assert sheet["C3"].value == "Second project"
     assert sheet["E3"].value == 90
+
+    for location in ("Work From Office", "Other", None):
+        current = {**update, "expected_updated_at": omitted.json()["updated_at"], "work_location": location}
+        omitted = client.post(api, headers=headers, json=current)
+        assert omitted.status_code == 201, omitted.text
+        assert omitted.json()["work_location"] == location

@@ -1,7 +1,10 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+WorkLocation = Literal["Work From Home", "Work From Office", "Other"]
 
 
 class TimesheetTask(BaseModel):
@@ -23,6 +26,7 @@ class TimesheetEntryUpsert(BaseModel):
     status: str = Field(default="In Progress", max_length=30)
     remarks: Optional[str] = Field(default=None, max_length=2000)
     day_type: str = Field(default="Working Day", max_length=30)
+    work_location: WorkLocation | None = None
 
 
 class TimesheetEntryOut(BaseModel):
@@ -41,6 +45,7 @@ class TimesheetEntryOut(BaseModel):
     status: str
     remarks: Optional[str] = None
     day_type: str
+    work_location: WorkLocation | None = None
     created_at: datetime
     updated_at: datetime
 
