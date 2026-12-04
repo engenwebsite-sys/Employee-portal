@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.models import Employee, User
+from app.models.leave import LeaveRequest
 from app.services import leave_service
 
 from .conftest import auth, login, make_user
@@ -88,3 +89,60 @@ def test_hr_edits_and_cancels_leave_with_reasons_and_balance_updates(client, mon
 
     pending_url = api + f"/{second.json()['id']}/cancel"
     assert client.post(pending_url, headers=hr, json={"reason": "Schedule changed"}).status_code == 200
+
+
+def test_backdated_leave_uses_available_balance_in_the_selected_year(client, monkeypatch):
+    monkeypatch.setattr(leave_service, "portal_today", lambda: date(2026, 12, 4))
+    email = "historical-leave@nemilink.com"
+    make_user(email, "employee")
+    headers = auth(login(client, email).json())
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        employee = Employee(
+            user_id=user.id, employee_code="HIST-01", name="Historical Leave Test",
+            joining_date=date(2026, 1, 22), probation_end_date=date(2026, 3, 22),
+        )
+        db.add(employee)
+        db.flush()
+        for leave_type, start, end, days, status in [
+            ("casual", date(2026, 8, 24), date(2026, 8, 24), 1, "pending"),
+            ("sick", date(2026, 8, 31), date(2026, 8, 31), 1, "pending"),
+            ("sick", date(2026, 11, 13), date(2026, 11, 13), 1, "approved"),
+            ("casual", date(2026, 12, 9), date(2026, 12, 11), 3, "approved"),
+        ]:
+            db.add(LeaveRequest(
+                employee_id=employee.id, leave_type=leave_type, start_date=start, end_date=end,
+                days=days, status=status, reason="Existing leave",
+            ))
+        db.commit()
+
+    api = "/api/v1/leaves"
+    request = {"leave_type": "casual", "start_date": "2026-06-11", "end_date": "2026-06-12", "reason": "Previously taken leave"}
+
+    def available_casual_days():
+        balances = client.get(api + "/balances", headers=headers).json()
+        return next(balance["available"] for balance in balances if balance["leave_type"] == "casual")
+
+    assert available_casual_days() == 6
+    result = client.post(api, headers=headers, json=request)
+    assert result.status_code == 201, result.text
+    assert result.json()["days"] == 2
+    assert result.json()["status"] == "pending"
+    assert available_casual_days() == 4
+    assert client.post(api, headers=headers, json=request).status_code == 409
+
+    for changes, message in [
+        ({"start_date": "2026-01-20", "end_date": "2026-01-21"}, "joining date"),
+        ({"leave_type": "sick", "start_date": "2026-06-15", "end_date": "2026-06-15"}, "Available: 0"),
+        ({"start_date": "2027-01-04", "end_date": "2027-01-05"}, "Available: 1"),
+    ]:
+        rejected = client.post(api, headers=headers, json={**request, **changes})
+        assert rejected.status_code == 400, rejected.text
+        assert message in rejected.json()["detail"]
+
+    monkeypatch.setattr(leave_service, "portal_today", lambda: date(2027, 1, 4))
+    previous_year = client.post(api, headers=headers, json={
+        **request, "start_date": "2026-02-10", "end_date": "2026-02-11",
+    })
+    assert previous_year.status_code == 201, previous_year.text
+    assert available_casual_days() == 1

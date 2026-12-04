@@ -301,14 +301,18 @@ def _check_leave_balance(
     db: Session, employee_id: int, leave_type: str, start_date: date, end_date: date,
     *, exclude_leave_id: int | None = None,
 ) -> None:
+    today = portal_today()
     for year in range(start_date.year, end_date.year + 1):
+        year_end = date(year, 12, 31)
         period_start = max(start_date, date(year, 1, 1))
-        period_end = min(end_date, date(year, 12, 31))
+        period_end = min(end_date, year_end)
         period_days = count_working_days(period_start, period_end)
         if not period_days:
             continue
+        # Backdated leave uses accrual earned so far in its own year.
+        accrual_date = min(year_end, max(today, period_start))
         balances = get_balances_for_employee(
-            db, employee_id, year=year, as_of=period_start, exclude_leave_id=exclude_leave_id,
+            db, employee_id, year=year, as_of=accrual_date, exclude_leave_id=exclude_leave_id,
         )
         balance = next((b for b in balances if b.leave_type == leave_type), None)
         if balance and balance.available is not None and period_days > balance.available:
@@ -317,10 +321,13 @@ def _check_leave_balance(
                 detail=f"Insufficient {balance.label} balance for {year}. Available: {balance.available} day(s).",
             )
 
+
 def apply_leave(db: Session, user: User, payload: LeaveApply) -> LeaveRequest:
     emp = _require_employee(user)
     days = _working_days_for_request(payload.start_date, payload.end_date)
-    db.scalar(select(Employee.id).where(Employee.id == emp.id).with_for_update())
+    joining_date = db.scalar(select(Employee.joining_date).where(Employee.id == emp.id).with_for_update())
+    if joining_date is not None and payload.start_date < joining_date:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Leave cannot start before your joining date.")
     _check_leave_overlap(db, emp.id, payload.start_date, payload.end_date)
     _check_leave_balance(db, emp.id, payload.leave_type, payload.start_date, payload.end_date)
 
