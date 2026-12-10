@@ -36,7 +36,7 @@ class OpeningIdentity(HiringPayload):
 class OpeningTrackerFields(OpeningIdentity):
     domain: str = Field(min_length=1, max_length=80)
     experience_required: str = Field(min_length=1, max_length=120)
-    closing_date: date
+    closing_date: date | None = None
 
 
 class OpeningFields(OpeningIdentity):

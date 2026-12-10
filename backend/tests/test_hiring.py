@@ -249,8 +249,11 @@ def test_manual_hiring_tracker_and_opening_deadline(client, monkeypatch):
     assert opening["rounds"] == []
     opening_id = opening["id"]
 
-    unused = client.post(api + "/openings", headers=hr, json={**opening_payload, "title": "Unused Opening"})
+    without_deadline = {key: value for key, value in opening_payload.items() if key != "closing_date"}
+    unused = client.post(api + "/openings", headers=hr, json={**without_deadline, "title": "Unused Opening"})
     assert unused.status_code == 201, unused.text
+    assert unused.json()["closing_date"] is None
+    assert unused.json()["status"] == "Open"
     unused_url = api + f"/openings/{unused.json()['id']}"
     assert client.delete(unused_url, headers=manager).status_code == 403
     assert client.delete(unused_url, headers=hr).status_code == 204
@@ -304,6 +307,13 @@ def test_manual_hiring_tracker_and_opening_deadline(client, monkeypatch):
     edited = client.put(opening_url, headers=hr, json={**opening_payload, "closing_date": "2026-11-30"})
     assert edited.status_code == 200, edited.text
     assert edited.json()["status"] == "Open"
+    omitted = client.put(opening_url, headers=hr, json=without_deadline)
+    assert omitted.status_code == 200, omitted.text
+    assert omitted.json()["closing_date"] == "2026-11-30"
+    cleared = client.put(opening_url, headers=hr, json={**without_deadline, "closing_date": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["closing_date"] is None
+    assert cleared.json()["status"] == "Open"
     assert client.post(opening_url + "/close", headers=manager).status_code == 403
     for _ in range(2):
         closed = client.post(opening_url + "/close", headers=hr)

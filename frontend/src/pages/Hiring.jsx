@@ -153,7 +153,7 @@ function OpeningForm({ opening, domains, onAddDomain, busy }) {
       <Field label="Role" name="title" defaultValue={opening?.title} required minLength={2} maxLength={150} />
       <Field label="Experience required" name="experience_required" defaultValue={opening?.experience_required}
         placeholder="e.g. Fresher or 3+ years" required maxLength={120} />
-      <Field label="Closing date (IST)" name="closing_date" defaultValue={opening?.closing_date} min={earliest} type="date" required />
+      <Field label="Closing date (IST, optional)" name="closing_date" defaultValue={opening?.closing_date} min={earliest} type="date" />
     </div>
   );
 }
@@ -319,7 +319,7 @@ export default function Hiring() {
           method: opening ? "PUT" : "POST",
           body: {
             title: read("title"), division: read("division"), domain,
-            experience_required: read("experience_required"), closing_date: read("closing_date"),
+            experience_required: read("experience_required"), closing_date: optional("closing_date"),
           },
         });
         setTab("Openings");

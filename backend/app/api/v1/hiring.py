@@ -56,8 +56,8 @@ def _opening_status(opening: HiringOpening) -> OpeningStatus:
     return opening.status
 
 
-def _validate_closing_date(closing_date: date) -> None:
-    if closing_date < portal_today():
+def _validate_closing_date(closing_date: date | None) -> None:
+    if closing_date is not None and closing_date < portal_today():
         raise HTTPException(status_code=422, detail="Choose a closing date of today or later.")
 
 
@@ -140,9 +140,9 @@ def create_opening(payload: OpeningFields | OpeningTrackerFields, db: Database, 
 def update_opening(opening_id: int, payload: OpeningFields | OpeningTrackerFields, db: Database):
     opening = _get_or_404(db, HiringOpening, opening_id, lock=True)
     if isinstance(payload, OpeningTrackerFields):
-        if payload.closing_date != opening.closing_date:
+        details = payload.model_dump(exclude_unset=True)
+        if "closing_date" in details and payload.closing_date != opening.closing_date:
             _validate_closing_date(payload.closing_date)
-        details = payload.model_dump()
         details["domain"] = _register_domain(db, payload.domain)
         for field, value in details.items():
             setattr(opening, field, value)
