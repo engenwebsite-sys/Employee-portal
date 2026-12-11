@@ -51,7 +51,7 @@ export default function App() {
             <Route path="/departments" element={<Departments />} />
           </Route>
 
-          <Route element={<ProtectedRoute superAdminOnly />}>
+          <Route element={<ProtectedRoute requireAssetAccess />}>
             <Route path="/assets" element={<Assets />} />
           </Route>
 

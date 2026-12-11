@@ -38,6 +38,7 @@ def _serialize_user(db: Session, user: User) -> dict:
         "role": user.role,
         "is_active": user.is_active,
         "is_super_admin": user.is_super_admin,
+        "can_view_assets": user.can_view_assets,
         "must_change_password": user.must_change_password,
         "last_login_at": user.last_login_at,
         "employee": emp_dict,

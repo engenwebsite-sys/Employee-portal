@@ -13,7 +13,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!tokenStore.hasSession()) return;
     let active = true;
-    api("/me")
+    api("/me", { cache: "no-store" })
       .then((me) => active && setUser(me))
       .catch((err) => {
         // Only a rejected session signs you out; a server that is briefly down does not.
@@ -73,7 +73,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    const me = await api("/me");
+    const me = await api("/me", { cache: "no-store" });
     setUser(me);
     return me;
   }, []);

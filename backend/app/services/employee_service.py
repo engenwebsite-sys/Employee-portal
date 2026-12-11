@@ -192,9 +192,9 @@ def update_employee(db: Session, employee_id: int, payload: EmployeeUpdate, *, c
         email_clean = data["email"].strip().lower()
         lock_user(db, emp.user)
         if not current_user.is_super_admin and (
-            emp.user.is_super_admin or email_clean in settings.super_admin_email_set
+            emp.user.can_view_assets or email_clean in settings.super_admin_email_set
         ):
-            raise HTTPException(status_code=403, detail="Only a Super Admin can change a Super Admin sign-in email.")
+            raise HTTPException(status_code=403, detail="Only a Super Admin can change sign-in emails for accounts with Assets access.")
         existing_user = db.scalar(
             select(User).where(User.email == email_clean, User.id != emp.user_id)
         )

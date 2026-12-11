@@ -95,3 +95,46 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.patch(owner_url, headers=headers["hr"], json={"email": "renamed-owner@nemilink.com"}).status_code == 403
     assert client.patch(employee_url, headers=headers["hr"], json={"email": emails["owner"]}).status_code == 403
     assert client.patch(owner_url, headers=headers["hr"], json={"designation": "Updated designation"}).status_code == 200
+
+    access_url = api + "/access"
+    viewer_access_url = f"{access_url}/{employee_ids['employee']}"
+    grant = {"can_view_assets": True}
+    assert client.get(access_url, headers=headers["hr"]).status_code == 403
+    assert client.put(viewer_access_url, headers=headers["hr"], json=grant).status_code == 403
+    roster = client.get(access_url, headers=headers["owner"])
+    assert roster.status_code == 200, roster.text
+    assert roster.headers["Cache-Control"] == "no-store"
+    assert [row["employee_id"] for row in roster.json()] == [employee_ids["employee"]]
+    assert roster.json()[0]["can_view_assets"] is False
+
+    signed_in_viewer = headers["employee"]
+    assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
+    assert client.get(api, headers=signed_in_viewer).status_code == 403
+    granted = client.put(viewer_access_url, headers=headers["owner"], json=grant)
+    assert granted.status_code == 200, granted.text
+    assert granted.json()["can_view_assets"] is True
+    assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is True
+    assert login(client, emails["employee"]).json()["user"]["can_view_assets"] is True
+
+    visible = client.get(api, headers=signed_in_viewer)
+    assert visible.status_code == 200, visible.text
+    assert {row["id"] for row in visible.json()} == {asset_id, custom.json()["id"]}
+    assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
+    assert client.put(asset_url, headers=signed_in_viewer, json=rental).status_code == 403
+    assert client.get(access_url, headers=signed_in_viewer).status_code == 403
+    assert client.put(viewer_access_url, headers=signed_in_viewer, json=grant).status_code == 403
+    assert client.post(employee_url + "/reset-password", headers=headers["hr"]).status_code == 403
+    assert client.patch(employee_url, headers=headers["hr"], json={"email": "viewer-renamed@nemilink.com"}).status_code == 403
+
+    revoked = client.put(viewer_access_url, headers=headers["super_admin"], json={"can_view_assets": False})
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["can_view_assets"] is False
+    assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
+    assert client.get(api, headers=signed_in_viewer).status_code == 403
+    assert len(client.get(api, headers=headers["owner"]).json()) == 2
+
+    with SessionLocal() as db:
+        employee_user = db.scalar(select(User).where(User.email == emails["employee"]))
+        employee_user.is_active = False
+        db.commit()
+    assert client.put(viewer_access_url, headers=headers["owner"], json=grant).status_code == 409

@@ -30,3 +30,16 @@ class HardwareAssetFields(BaseModel):
 
 class HardwareAssetOut(HardwareAssetFields):
     id: int
+
+
+class AssetAccessUpdate(BaseModel):
+    can_view_assets: bool
+
+
+class AssetAccessEmployee(BaseModel):
+    employee_id: int
+    employee_code: str
+    name: str
+    email: str
+    is_active: bool
+    can_view_assets: bool

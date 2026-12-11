@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import AppShell from "../components/AppShell";
+import { useAuth } from "../context/AuthContext";
+import AssetAccessDialog from "./AssetAccessDialog";
 import { api } from "../lib/api";
 
 const defaultCategories = ["Laptop", "Desktop", "NVIDIA / GPU", "Monitor", "Accessories", "Other"];
@@ -91,11 +93,14 @@ function AssetDates({ asset }) {
 }
 
 export default function Assets() {
+  const { user, refreshUser } = useAuth();
+  const isSuperAdmin = Boolean(user?.is_super_admin);
   const [assets, setAssets] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [acquisition, setAcquisition] = useState("");
   const [dialog, setDialog] = useState(null);
+  const [showAccess, setShowAccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -106,13 +111,15 @@ export default function Assets() {
     api("/assets", { signal: controller.signal, cache: "no-store" })
       .then(setAssets)
       .catch((failure) => {
-        if (!controller.signal.aborted) setError(failure.message || "Could not load assets.");
+        if (controller.signal.aborted) return;
+        setError(failure.message || "Could not load assets.");
+        if (failure.status === 403) void refreshUser().catch(() => {});
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [refreshUser]);
 
   const categories = [...new Map(
     [...assets.map((asset) => asset.category), ...defaultCategories].map((name) => [name.toLowerCase(), name]),
@@ -172,12 +179,18 @@ export default function Assets() {
     }
   }
 
+  const columns = ["Asset", "Category", "Type", "Vendor", "Dates"];
+  if (isSuperAdmin) columns.push("Action");
+
   return (
-    <AppShell title="Assets" actions={
-      <button type="button" className={primary} onClick={() => openForm()} disabled={loading || Boolean(error)}>
-        + Add Asset
-      </button>
-    }>
+    <AppShell title="Assets" actions={isSuperAdmin && (
+      <>
+        <button type="button" className={secondary} onClick={() => setShowAccess(true)}>Manage Access</button>
+        <button type="button" className={primary} onClick={() => openForm()} disabled={loading || Boolean(error)}>
+          + Add Asset
+        </button>
+      </>
+    )}>
       {loading ? <p role="status" className="p-4 text-sm text-slate-500">Loading hardware assets…</p> :
         error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : (
           <div className="space-y-4">
@@ -205,14 +218,14 @@ export default function Assets() {
               <table className="w-full min-w-[650px] text-left text-xs text-slate-700">
                 <thead className="border-b border-slate-100 bg-slate-50 text-slate-600">
                   <tr>
-                    {["Asset", "Category", "Type", "Vendor", "Dates", "Action"].map((heading) =>
+                    {columns.map((heading) =>
                       <th key={heading} scope="col" className="px-3.5 py-3">{heading}</th>
                     )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleAssets.length === 0 && (
-                    <tr><td colSpan={6} className="p-4 text-slate-500">{assets.length ? "No matching assets." : "No hardware assets yet."}</td></tr>
+                    <tr><td colSpan={columns.length} className="p-4 text-slate-500">{assets.length ? "No matching assets." : "No hardware assets yet."}</td></tr>
                   )}
                   {visibleAssets.map((asset) => (
                     <tr key={asset.id}>
@@ -224,9 +237,11 @@ export default function Assets() {
                       <td className={cell}>{asset.acquisition}</td>
                       <td className={cell}>{asset.vendor || "—"}</td>
                       <td className={cell + " whitespace-nowrap"}><AssetDates asset={asset} /></td>
-                      <td className={cell}>
-                        <button type="button" className={secondary} onClick={() => openForm(asset)} aria-label={"Edit " + asset.name}>Edit</button>
-                      </td>
+                      {isSuperAdmin && (
+                        <td className={cell}>
+                          <button type="button" className={secondary} onClick={() => openForm(asset)} aria-label={"Edit " + asset.name}>Edit</button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -234,7 +249,8 @@ export default function Assets() {
             </div>
           </div>
         )}
-      {dialog && (
+      {isSuperAdmin && showAccess && <AssetAccessDialog onClose={() => setShowAccess(false)} />}
+      {isSuperAdmin && dialog && (
         <AssetForm asset={dialog.asset} categories={categories} onSave={saveAsset} onClose={() => setDialog(null)} saving={saving} error={formError} />
       )}
     </AppShell>

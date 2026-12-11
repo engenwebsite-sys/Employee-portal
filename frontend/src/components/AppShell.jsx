@@ -105,7 +105,7 @@ function Icon({ name, className = "h-4 w-4 shrink-0" }) {
   }
 }
 
-function navItemsFor(role, isSuperAdmin) {
+function navItemsFor(role, canViewAssets) {
   const items = [
     { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
     { to: "/timesheets", label: "Timesheets", icon: "timesheets" },
@@ -121,7 +121,7 @@ function navItemsFor(role, isSuperAdmin) {
     items.push({ to: "/hiring", label: "Hiring", icon: "hiring" });
     items.push({ to: "/departments", label: "Departments", icon: "departments" });
   }
-  if (isSuperAdmin) {
+  if (canViewAssets) {
     items.push({ to: "/assets", label: "Assets", icon: "projects" });
   }
   return items;
@@ -159,7 +159,8 @@ export default function AppShell({ title, subtitle, actions, children }) {
     }
   }, [expanded]);
 
-  const navItems = navItemsFor(user?.role, user?.is_super_admin);
+  const canViewAssets = user?.is_super_admin || user?.can_view_assets;
+  const navItems = navItemsFor(user?.role, canViewAssets);
   const displayName = user?.employee?.name || user?.name || user?.email;
   const initials = initialsFor(displayName);
 
@@ -333,7 +334,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         className={"fixed inset-x-0 bottom-0 z-40 flex items-center border-t border-slate-200/90 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden shadow-xs " +
-          (user?.is_super_admin ? "justify-start overflow-x-auto" : "justify-around")}
+          (canViewAssets ? "justify-start overflow-x-auto" : "justify-around")}
         aria-label="Mobile"
       >
         {navItems.map((item) => (

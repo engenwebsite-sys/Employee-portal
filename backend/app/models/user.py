@@ -39,6 +39,7 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, server_default=text("true")
     )
+    asset_view_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     session_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Existing accounts start with a null status until they sign in with Microsoft.
@@ -64,6 +65,10 @@ class User(Base):
         from app.core.config import settings
 
         return self.email.lower() in settings.super_admin_email_set
+
+    @property
+    def can_view_assets(self) -> bool:
+        return self.is_super_admin or bool(self.asset_view_access and self.employee is not None)
 
 
 class RefreshToken(Base):

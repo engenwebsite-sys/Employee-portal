@@ -152,8 +152,8 @@ def api_reset_employee_password(
         )
 
     lock_user(db, user)
-    if user.is_super_admin and not current_user.is_super_admin:
-        raise HTTPException(status_code=403, detail="Only a Super Admin can reset a Super Admin password.")
+    if user.can_view_assets and not current_user.is_super_admin:
+        raise HTTPException(status_code=403, detail="Only a Super Admin can reset passwords for accounts with Assets access.")
     if user.microsoft_verified is False:
         raise HTTPException(status_code=409, detail="The employee must verify their Microsoft email first.")
     temp_pw = secrets.token_urlsafe(24)
