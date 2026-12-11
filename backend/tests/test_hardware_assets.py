@@ -65,6 +65,16 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert purchased.json()["rental_start_date"] is None
     assert purchased.json()["rental_return_date"] is None
 
+    custom = client.post(api, headers=headers["owner"], json={**laptop, "category": "  Network Equipment  "})
+    assert custom.status_code == 201, custom.text
+    assert custom.json()["category"] == "Network Equipment"
+    assert client.get(api, headers=headers["super_admin"]).json()[0]["category"] == "Network Equipment"
+    changed_category = client.put(asset_url, headers=headers["owner"], json={**laptop, "category": "Storage Devices"})
+    assert changed_category.status_code == 200, changed_category.text
+    assert changed_category.json()["category"] == "Storage Devices"
+    assert client.post(api, headers=headers["owner"], json={**laptop, "category": "  "}).status_code == 422
+    assert client.post(api, headers=headers["owner"], json={**laptop, "category": "x" * 31}).status_code == 422
+
     employee_ids = {}
     with SessionLocal() as db:
         for account in ("owner", "employee"):

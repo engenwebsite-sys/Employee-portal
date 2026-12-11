@@ -8,7 +8,7 @@ class HardwareAssetFields(BaseModel):
     model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True, extra="forbid")
 
     name: str = Field(min_length=1, max_length=150)
-    category: Literal["Laptop", "Desktop", "NVIDIA / GPU", "Monitor", "Accessories", "Other"]
+    category: str = Field(min_length=1, max_length=30)
     brand_model: str | None = Field(default=None, max_length=150)
     serial_or_tag: str | None = Field(default=None, max_length=100)
     acquisition: Literal["Purchased", "Rented"]

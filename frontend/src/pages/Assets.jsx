@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import AppShell from "../components/AppShell";
 import { api } from "../lib/api";
 
-const categories = ["Laptop", "Desktop", "NVIDIA / GPU", "Monitor", "Accessories", "Other"];
+const defaultCategories = ["Laptop", "Desktop", "NVIDIA / GPU", "Monitor", "Accessories", "Other"];
 const acquisitionTypes = ["Purchased", "Rented"];
 const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus-visible:outline-2 focus-visible:outline-rose-400";
 const primary = "btn-brand-gradient rounded-lg px-4 py-2 text-xs font-bold text-white disabled:opacity-50";
@@ -26,7 +26,7 @@ function AssetDate({ name, label, value }) {
   );
 }
 
-function AssetForm({ asset, onSave, onClose, saving, error }) {
+function AssetForm({ asset, categories, onSave, onClose, saving, error }) {
   const [acquisition, setAcquisition] = useState(asset?.acquisition ?? "Purchased");
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-2 sm:items-center sm:p-4">
@@ -40,10 +40,11 @@ function AssetForm({ asset, onSave, onClose, saving, error }) {
             <input name="name" maxLength={150} defaultValue={asset?.name} className={inputClass} required autoFocus />
           </AssetField>
           <AssetField label="Category">
-            <select name="category" defaultValue={asset?.category ?? ""} className={inputClass} required>
-              <option value="" disabled>Select a category</option>
-              {categories.map((category) => <option key={category}>{category}</option>)}
-            </select>
+            <input name="category" list="asset-category-suggestions" defaultValue={asset?.category ?? ""}
+              maxLength={30} placeholder="Choose or type a category" className={inputClass} required />
+            <datalist id="asset-category-suggestions">
+              {categories.map((category) => <option key={category} value={category} />)}
+            </datalist>
           </AssetField>
           <AssetField label="Brand / Model">
             <input name="brand_model" maxLength={150} defaultValue={asset?.brand_model} className={inputClass} />
@@ -113,7 +114,11 @@ export default function Assets() {
     return () => controller.abort();
   }, []);
 
-  const laptops = assets.filter((asset) => asset.category === "Laptop");
+  const categories = [...new Map(
+    [...assets.map((asset) => asset.category), ...defaultCategories].map((name) => [name.toLowerCase(), name]),
+  ).values()].sort((a, b) => a.localeCompare(b));
+  const selectedCategory = categories.includes(category) ? category : "";
+  const laptops = assets.filter((asset) => asset.category.toLowerCase() === "laptop");
   const counts = [
     ["Total Assets", assets.length],
     ["Laptops", laptops.length],
@@ -122,7 +127,7 @@ export default function Assets() {
   ];
   const query = search.trim().toLowerCase();
   const visibleAssets = assets.filter((asset) =>
-    (!category || asset.category === category) &&
+    (!selectedCategory || asset.category.toLowerCase() === selectedCategory.toLowerCase()) &&
     (!acquisition || asset.acquisition === acquisition) &&
     [asset.name, asset.brand_model, asset.serial_or_tag, asset.vendor].some((value) => value?.toLowerCase().includes(query)),
   );
@@ -138,14 +143,20 @@ export default function Assets() {
     const read = (key) => String(form.get(key) ?? "").trim();
     const optional = (key) => read(key) || null;
     const { asset } = dialog;
+    const categoryName = read("category");
     const body = {
-      name: read("name"), category: read("category"), acquisition: read("acquisition"),
+      name: read("name"), category: categories.find((name) => name.toLowerCase() === categoryName.toLowerCase()) ?? categoryName,
+      acquisition: read("acquisition"),
       brand_model: optional("brand_model"), serial_or_tag: optional("serial_or_tag"), vendor: optional("vendor"),
       purchase_date: optional("purchase_date"), rental_start_date: optional("rental_start_date"),
       rental_return_date: optional("rental_return_date"),
     };
     if (!body.name) {
       setFormError("Enter an asset name.");
+      return;
+    }
+    if (!body.category) {
+      setFormError("Enter an asset category.");
       return;
     }
     setSaving(true);
@@ -181,7 +192,7 @@ export default function Assets() {
             <div className="grid gap-2 sm:grid-cols-[minmax(180px,1fr)_auto_auto]">
               <input type="search" aria-label="Search assets" placeholder="Search name, model, tag, or vendor"
                 value={search} onChange={(event) => setSearch(event.target.value)} className={inputClass} />
-              <select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value)} className={inputClass}>
+              <select aria-label="Filter by category" value={selectedCategory} onChange={(event) => setCategory(event.target.value)} className={inputClass}>
                 <option value="">All categories</option>
                 {categories.map((item) => <option key={item}>{item}</option>)}
               </select>
@@ -224,7 +235,7 @@ export default function Assets() {
           </div>
         )}
       {dialog && (
-        <AssetForm asset={dialog.asset} onSave={saveAsset} onClose={() => setDialog(null)} saving={saving} error={formError} />
+        <AssetForm asset={dialog.asset} categories={categories} onSave={saveAsset} onClose={() => setDialog(null)} saving={saving} error={formError} />
       )}
     </AppShell>
   );
