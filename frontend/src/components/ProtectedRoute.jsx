@@ -8,7 +8,7 @@ import PageLoader from "./PageLoader";
  *   <Route element={<ProtectedRoute roles={["hr"]} />}>     HR only
  * This only hides screens. The API checks the role again on every request.
  */
-export default function ProtectedRoute({ roles }) {
+export default function ProtectedRoute({ roles, superAdminOnly = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -17,6 +17,8 @@ export default function ProtectedRoute({ roles }) {
   if (user.must_change_password && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />;
   }
-  if (roles && !roles.includes(user.role)) return <Navigate to="/403" replace />;
+  if ((superAdminOnly && !user.is_super_admin) || (roles && !roles.includes(user.role))) {
+    return <Navigate to="/403" replace />;
+  }
   return <Outlet />;
 }

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_active_user, require_roles
 from app.api.v1.me import save_employee_avatar
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.employee import Department
 from app.models.user import Role, User
@@ -77,8 +78,10 @@ def api_list_employees(
 def api_create_employee(
     payload: EmployeeCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(Role.HR)),
+    current_user: User = Depends(require_roles(Role.HR)),
 ):
+    if str(payload.email).strip().lower() in settings.super_admin_email_set and not current_user.is_super_admin:
+        raise HTTPException(status_code=403, detail="Only a Super Admin can create a Super Admin account.")
     emp = create_employee(db, payload)
     return to_employee_out_dict(emp)
 
@@ -117,9 +120,9 @@ def api_update_employee(
     employee_id: int,
     payload: EmployeeUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(Role.HR)),
+    current_user: User = Depends(require_roles(Role.HR)),
 ):
-    emp = update_employee(db, employee_id, payload)
+    emp = update_employee(db, employee_id, payload, current_user=current_user)
     return to_employee_out_dict(emp)
 
 
@@ -139,6 +142,7 @@ def api_reset_employee_password(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles(Role.HR)),
 ):
+    current_user = _
     emp = get_employee_or_404(db, employee_id)
     user = emp.user
     if not user:
@@ -148,6 +152,8 @@ def api_reset_employee_password(
         )
 
     lock_user(db, user)
+    if user.is_super_admin and not current_user.is_super_admin:
+        raise HTTPException(status_code=403, detail="Only a Super Admin can reset a Super Admin password.")
     if user.microsoft_verified is False:
         raise HTTPException(status_code=409, detail="The employee must verify their Microsoft email first.")
     temp_pw = secrets.token_urlsafe(24)

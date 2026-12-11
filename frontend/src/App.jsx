@@ -15,6 +15,7 @@ const Team = lazy(() => import("./pages/Team"));
 const Employees = lazy(() => import("./pages/Employees"));
 const Departments = lazy(() => import("./pages/Departments"));
 const Hiring = lazy(() => import("./pages/Hiring"));
+const Assets = lazy(() => import("./pages/Assets"));
 const Projects = lazy(() => import("./pages/Projects"));
 const Forbidden = lazy(() => import("./pages/Forbidden"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -48,6 +49,10 @@ export default function App() {
             <Route path="/employees" element={<Employees />} />
             <Route path="/hiring" element={<Hiring />} />
             <Route path="/departments" element={<Departments />} />
+          </Route>
+
+          <Route element={<ProtectedRoute superAdminOnly />}>
+            <Route path="/assets" element={<Assets />} />
           </Route>
 
           <Route path="/403" element={<Forbidden />} />

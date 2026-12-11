@@ -172,7 +172,7 @@ def create_employee(db: Session, payload: EmployeeCreate) -> Employee:
     return get_employee_or_404(db, emp.id)
 
 
-def update_employee(db: Session, employee_id: int, payload: EmployeeUpdate) -> Employee:
+def update_employee(db: Session, employee_id: int, payload: EmployeeUpdate, *, current_user: User) -> Employee:
     emp = get_employee_or_404(db, employee_id)
     data = payload.model_dump(exclude_unset=True)
 
@@ -191,6 +191,10 @@ def update_employee(db: Session, employee_id: int, payload: EmployeeUpdate) -> E
     if data.get("email") and data["email"].strip().lower() != emp.user.email:
         email_clean = data["email"].strip().lower()
         lock_user(db, emp.user)
+        if not current_user.is_super_admin and (
+            emp.user.is_super_admin or email_clean in settings.super_admin_email_set
+        ):
+            raise HTTPException(status_code=403, detail="Only a Super Admin can change a Super Admin sign-in email.")
         existing_user = db.scalar(
             select(User).where(User.email == email_clean, User.id != emp.user_id)
         )

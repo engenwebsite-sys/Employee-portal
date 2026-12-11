@@ -1,0 +1,32 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class HardwareAssetFields(BaseModel):
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True, extra="forbid")
+
+    name: str = Field(min_length=1, max_length=150)
+    category: Literal["Laptop", "Desktop", "NVIDIA / GPU", "Monitor", "Accessories", "Other"]
+    brand_model: str | None = Field(default=None, max_length=150)
+    serial_or_tag: str | None = Field(default=None, max_length=100)
+    acquisition: Literal["Purchased", "Rented"]
+    vendor: str | None = Field(default=None, max_length=150)
+    purchase_date: date | None = None
+    rental_start_date: date | None = None
+    rental_return_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_acquisition_dates(self):
+        if self.acquisition == "Purchased" and (self.rental_start_date or self.rental_return_date):
+            raise ValueError("Use the purchase date for purchased assets.")
+        if self.acquisition == "Rented" and self.purchase_date:
+            raise ValueError("Use rental dates for rented assets.")
+        if self.rental_start_date and self.rental_return_date and self.rental_return_date < self.rental_start_date:
+            raise ValueError("Rental return date cannot be earlier than the start date.")
+        return self
+
+
+class HardwareAssetOut(HardwareAssetFields):
+    id: int

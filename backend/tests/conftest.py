@@ -36,7 +36,7 @@ def migrated_db():
 @pytest.fixture(autouse=True)
 def clean_tables():
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE refresh_tokens, users RESTART IDENTITY CASCADE"))
+        conn.execute(text("TRUNCATE refresh_tokens, users, hardware_assets RESTART IDENTITY CASCADE"))
     yield
 
 

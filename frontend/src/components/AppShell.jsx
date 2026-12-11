@@ -105,7 +105,7 @@ function Icon({ name, className = "h-4 w-4 shrink-0" }) {
   }
 }
 
-function navItemsFor(role) {
+function navItemsFor(role, isSuperAdmin) {
   const items = [
     { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
     { to: "/timesheets", label: "Timesheets", icon: "timesheets" },
@@ -120,6 +120,9 @@ function navItemsFor(role) {
     items.push({ to: "/employees", label: "Employees", icon: "employees" });
     items.push({ to: "/hiring", label: "Hiring", icon: "hiring" });
     items.push({ to: "/departments", label: "Departments", icon: "departments" });
+  }
+  if (isSuperAdmin) {
+    items.push({ to: "/assets", label: "Assets", icon: "projects" });
   }
   return items;
 }
@@ -156,7 +159,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
     }
   }, [expanded]);
 
-  const navItems = navItemsFor(user?.role);
+  const navItems = navItemsFor(user?.role, user?.is_super_admin);
   const displayName = user?.employee?.name || user?.name || user?.email;
   const initials = initialsFor(displayName);
 
@@ -329,7 +332,8 @@ export default function AppShell({ title, subtitle, actions, children }) {
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-slate-200/90 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden shadow-xs"
+        className={"fixed inset-x-0 bottom-0 z-40 flex items-center border-t border-slate-200/90 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden shadow-xs " +
+          (user?.is_super_admin ? "justify-start overflow-x-auto" : "justify-around")}
         aria-label="Mobile"
       >
         {navItems.map((item) => (
@@ -337,7 +341,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
             key={item.to}
             to={item.to}
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold no-underline transition ${
+              `flex shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold no-underline transition ${
                 isActive ? "text-[#16192e] font-bold" : "text-slate-400 hover:text-slate-600"
               }`
             }
