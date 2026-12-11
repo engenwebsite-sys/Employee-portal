@@ -38,11 +38,13 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert created.status_code == 201, created.text
     asset_id = created.json()["id"]
     asset_url = f"{api}/{asset_id}"
+    assert client.delete(asset_url).status_code == 401
 
     for role in ("hr", "manager", "employee"):
         assert client.get(api, headers=headers[role]).status_code == 403
         assert client.post(api, headers=headers[role], json=laptop).status_code == 403
         assert client.put(asset_url, headers=headers[role], json=laptop).status_code == 403
+        assert client.delete(asset_url, headers=headers[role]).status_code == 403
 
     listing = client.get(api, headers=headers["super_admin"])
     assert listing.status_code == 200
@@ -121,6 +123,7 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert {row["id"] for row in visible.json()} == {asset_id, custom.json()["id"]}
     assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
     assert client.put(asset_url, headers=signed_in_viewer, json=rental).status_code == 403
+    assert client.delete(asset_url, headers=signed_in_viewer).status_code == 403
     assert client.get(access_url, headers=signed_in_viewer).status_code == 403
     assert client.put(viewer_access_url, headers=signed_in_viewer, json=grant).status_code == 403
     assert client.post(employee_url + "/reset-password", headers=headers["hr"]).status_code == 403
@@ -132,6 +135,12 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
     assert client.get(api, headers=signed_in_viewer).status_code == 403
     assert len(client.get(api, headers=headers["owner"]).json()) == 2
+
+    deleted = client.delete(asset_url, headers=headers["super_admin"])
+    assert deleted.status_code == 204, deleted.text
+    assert deleted.content == b""
+    assert [row["id"] for row in client.get(api, headers=headers["owner"]).json()] == [custom.json()["id"]]
+    assert client.delete(asset_url, headers=headers["super_admin"]).status_code == 404
 
     with SessionLocal() as db:
         employee_user = db.scalar(select(User).where(User.email == emails["employee"]))

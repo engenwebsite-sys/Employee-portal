@@ -77,6 +77,15 @@ def create_asset(payload: HardwareAssetFields, db: Database):
     return asset
 
 
+@router.delete("/{asset_id}", status_code=204, dependencies=[Depends(require_asset_admin)])
+def delete_asset(asset_id: int, db: Database):
+    asset = db.get(HardwareAsset, asset_id, with_for_update=True)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Hardware asset not found.")
+    db.delete(asset)
+    db.commit()
+
+
 @router.put("/{asset_id}", response_model=HardwareAssetOut, dependencies=[Depends(require_asset_admin)])
 def update_asset(asset_id: int, payload: HardwareAssetFields, db: Database):
     asset = db.get(HardwareAsset, asset_id, with_for_update=True)

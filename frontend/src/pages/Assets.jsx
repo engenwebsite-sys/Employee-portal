@@ -105,6 +105,8 @@ export default function Assets() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
+  const [deletingAssetId, setDeletingAssetId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -179,6 +181,21 @@ export default function Assets() {
     }
   }
 
+  async function deleteAsset(asset) {
+    if (!window.confirm('Permanently delete "' + asset.name + '" from the hardware inventory?')) return;
+
+    setDeletingAssetId(asset.id);
+    setDeleteError("");
+    try {
+      await api("/assets/" + asset.id, { method: "DELETE" });
+      setAssets((current) => current.filter((item) => item.id !== asset.id));
+    } catch (failure) {
+      setDeleteError(failure.message || "Could not delete the asset.");
+    } finally {
+      setDeletingAssetId(null);
+    }
+  }
+
   const columns = ["Asset", "Category", "Type", "Vendor", "Dates"];
   if (isSuperAdmin) columns.push("Action");
 
@@ -214,6 +231,7 @@ export default function Assets() {
                 {acquisitionTypes.map((type) => <option key={type}>{type}</option>)}
               </select>
             </div>
+            {deleteError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p>}
             <div role="region" aria-label="Hardware inventory" tabIndex={0} className="card-pastel overflow-x-auto">
               <table className="w-full min-w-[650px] text-left text-xs text-slate-700">
                 <thead className="border-b border-slate-100 bg-slate-50 text-slate-600">
@@ -239,7 +257,14 @@ export default function Assets() {
                       <td className={cell + " whitespace-nowrap"}><AssetDates asset={asset} /></td>
                       {isSuperAdmin && (
                         <td className={cell}>
-                          <button type="button" className={secondary} onClick={() => openForm(asset)} aria-label={"Edit " + asset.name}>Edit</button>
+                          <div className="flex items-center gap-2">
+                            <button type="button" className={secondary} disabled={deletingAssetId === asset.id}
+                              onClick={() => openForm(asset)} aria-label={"Edit " + asset.name}>Edit</button>
+                            <button type="button" className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                              disabled={deletingAssetId !== null} onClick={() => deleteAsset(asset)} aria-label={"Delete " + asset.name}>
+                              {deletingAssetId === asset.id ? "Deleting…" : "Delete"}
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
