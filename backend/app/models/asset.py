@@ -16,6 +16,7 @@ class HardwareAsset(Base):
     serial_or_tag: Mapped[str | None] = mapped_column(String(100))
     acquisition: Mapped[str] = mapped_column(String(15))
     vendor: Mapped[str | None] = mapped_column(String(150))
+    assigned_to: Mapped[str | None] = mapped_column(String(150))
     purchase_date: Mapped[date | None]
     rental_start_date: Mapped[date | None]
     rental_return_date: Mapped[date | None]

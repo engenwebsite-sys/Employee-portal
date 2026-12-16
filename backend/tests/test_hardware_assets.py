@@ -36,6 +36,7 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.get(api, headers=headers["owner"]).json() == []
     created = client.post(api, headers=headers["owner"], json=laptop)
     assert created.status_code == 201, created.text
+    assert created.json()["assigned_to"] is None
     asset_id = created.json()["id"]
     asset_url = f"{api}/{asset_id}"
     assert client.delete(asset_url).status_code == 401
@@ -60,22 +61,38 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.put(asset_url, headers=headers["owner"], json={**rental, "purchase_date": "2026-12-10"}).status_code == 422
     updated = client.put(asset_url, headers=headers["super_admin"], json=rental)
     assert updated.status_code == 200, updated.text
-    assert updated.json() == {"id": asset_id, **rental}
+    assert updated.json() == {"id": asset_id, "assigned_to": None, **rental}
 
     purchased = client.put(asset_url, headers=headers["owner"], json=laptop)
     assert purchased.status_code == 200, purchased.text
     assert purchased.json()["rental_start_date"] is None
     assert purchased.json()["rental_return_date"] is None
 
-    custom = client.post(api, headers=headers["owner"], json={**laptop, "category": "  Network Equipment  "})
+    contractor_name = "\u0b85\u0bb0\u0bc1\u0ba3\u0bcd Kumar"
+    custom = client.post(
+        api, headers=headers["owner"],
+        json={**laptop, "category": "  Network Equipment  ", "assigned_to": f"  {contractor_name}  "},
+    )
     assert custom.status_code == 201, custom.text
     assert custom.json()["category"] == "Network Equipment"
+    assert custom.json()["assigned_to"] == contractor_name
     assert client.get(api, headers=headers["super_admin"]).json()[0]["category"] == "Network Equipment"
     changed_category = client.put(asset_url, headers=headers["owner"], json={**laptop, "category": "Storage Devices"})
     assert changed_category.status_code == 200, changed_category.text
     assert changed_category.json()["category"] == "Storage Devices"
     assert client.post(api, headers=headers["owner"], json={**laptop, "category": "  "}).status_code == 422
     assert client.post(api, headers=headers["owner"], json={**laptop, "category": "x" * 31}).status_code == 422
+
+    assigned = client.put(asset_url, headers=headers["owner"], json={**laptop, "assigned_to": "New assignee"})
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["assigned_to"] == "New assignee"
+    preserved = client.put(asset_url, headers=headers["owner"], json=laptop)
+    assert preserved.status_code == 200, preserved.text
+    assert preserved.json()["assigned_to"] == "New assignee"
+    cleared = client.put(asset_url, headers=headers["owner"], json={**laptop, "assigned_to": "  "})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["assigned_to"] is None
+    assert client.put(asset_url, headers=headers["owner"], json={**laptop, "assigned_to": "x" * 151}).status_code == 422
 
     employee_ids = {}
     with SessionLocal() as db:
@@ -120,9 +137,12 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
 
     visible = client.get(api, headers=signed_in_viewer)
     assert visible.status_code == 200, visible.text
-    assert {row["id"] for row in visible.json()} == {asset_id, custom.json()["id"]}
+    assert {row["id"]: row["assigned_to"] for row in visible.json()} == {
+        asset_id: None,
+        custom.json()["id"]: contractor_name,
+    }
     assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
-    assert client.put(asset_url, headers=signed_in_viewer, json=rental).status_code == 403
+    assert client.put(asset_url, headers=signed_in_viewer, json={**rental, "assigned_to": "Viewer"}).status_code == 403
     assert client.delete(asset_url, headers=signed_in_viewer).status_code == 403
     assert client.get(access_url, headers=signed_in_viewer).status_code == 403
     assert client.put(viewer_access_url, headers=signed_in_viewer, json=grant).status_code == 403

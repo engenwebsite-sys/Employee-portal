@@ -91,7 +91,10 @@ def update_asset(asset_id: int, payload: HardwareAssetFields, db: Database):
     asset = db.get(HardwareAsset, asset_id, with_for_update=True)
     if asset is None:
         raise HTTPException(status_code=404, detail="Hardware asset not found.")
-    for field, value in payload.model_dump().items():
+    values = payload.model_dump()
+    if "assigned_to" not in payload.model_fields_set:
+        values.pop("assigned_to")
+    for field, value in values.items():
         setattr(asset, field, value)
     db.commit()
     db.refresh(asset)

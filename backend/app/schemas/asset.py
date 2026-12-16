@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class HardwareAssetFields(BaseModel):
@@ -13,9 +13,15 @@ class HardwareAssetFields(BaseModel):
     serial_or_tag: str | None = Field(default=None, max_length=100)
     acquisition: Literal["Purchased", "Rented"]
     vendor: str | None = Field(default=None, max_length=150)
+    assigned_to: str | None = Field(default=None, max_length=150)
     purchase_date: date | None = None
     rental_start_date: date | None = None
     rental_return_date: date | None = None
+
+    @field_validator("assigned_to")
+    @classmethod
+    def normalize_assignee(cls, value: str | None) -> str | None:
+        return value or None
 
     @model_validator(mode="after")
     def validate_acquisition_dates(self):

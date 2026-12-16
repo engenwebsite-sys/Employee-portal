@@ -70,6 +70,9 @@ function AssetForm({ asset, categories, onSave, onClose, saving, error }) {
               <AssetDate key="rental-return" name="rental_return_date" label="Rental Return Date" value={asset?.rental_return_date} />
             </>
           )}
+          <AssetField label="Assigned To (optional)">
+            <input name="assigned_to" maxLength={150} defaultValue={asset?.assigned_to ?? ""} className={inputClass} />
+          </AssetField>
           {error && <p role="alert" className="sm:col-span-2 rounded-lg bg-rose-50 p-2.5 text-sm text-rose-800">{error}</p>}
           <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
             <button type="button" className={secondary} disabled={saving} onClick={onClose}>Cancel</button>
@@ -138,7 +141,8 @@ export default function Assets() {
   const visibleAssets = assets.filter((asset) =>
     (!selectedCategory || asset.category.toLowerCase() === selectedCategory.toLowerCase()) &&
     (!acquisition || asset.acquisition === acquisition) &&
-    [asset.name, asset.brand_model, asset.serial_or_tag, asset.vendor].some((value) => value?.toLowerCase().includes(query)),
+    [asset.name, asset.brand_model, asset.serial_or_tag, asset.vendor, asset.assigned_to]
+      .some((value) => value?.toLowerCase().includes(query)),
   );
 
   function openForm(asset = null) {
@@ -157,6 +161,7 @@ export default function Assets() {
       name: read("name"), category: categories.find((name) => name.toLowerCase() === categoryName.toLowerCase()) ?? categoryName,
       acquisition: read("acquisition"),
       brand_model: optional("brand_model"), serial_or_tag: optional("serial_or_tag"), vendor: optional("vendor"),
+      assigned_to: optional("assigned_to"),
       purchase_date: optional("purchase_date"), rental_start_date: optional("rental_start_date"),
       rental_return_date: optional("rental_return_date"),
     };
@@ -196,7 +201,7 @@ export default function Assets() {
     }
   }
 
-  const columns = ["Asset", "Category", "Type", "Vendor", "Dates"];
+  const columns = ["Asset", "Category", "Type", "Vendor", "Assigned To", "Dates"];
   if (isSuperAdmin) columns.push("Action");
 
   return (
@@ -220,7 +225,7 @@ export default function Assets() {
               ))}
             </dl>
             <div className="grid gap-2 sm:grid-cols-[minmax(180px,1fr)_auto_auto]">
-              <input type="search" aria-label="Search assets" placeholder="Search name, model, tag, or vendor"
+              <input type="search" aria-label="Search assets" placeholder="Search name, model, tag, vendor, or assignee"
                 value={search} onChange={(event) => setSearch(event.target.value)} className={inputClass} />
               <select aria-label="Filter by category" value={selectedCategory} onChange={(event) => setCategory(event.target.value)} className={inputClass}>
                 <option value="">All categories</option>
@@ -233,7 +238,7 @@ export default function Assets() {
             </div>
             {deleteError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p>}
             <div role="region" aria-label="Hardware inventory" tabIndex={0} className="card-pastel overflow-x-auto">
-              <table className="w-full min-w-[650px] text-left text-xs text-slate-700">
+              <table className="w-full min-w-[760px] text-left text-xs text-slate-700">
                 <thead className="border-b border-slate-100 bg-slate-50 text-slate-600">
                   <tr>
                     {columns.map((heading) =>
@@ -254,6 +259,13 @@ export default function Assets() {
                       <td className={cell}>{asset.category}</td>
                       <td className={cell}>{asset.acquisition}</td>
                       <td className={cell}>{asset.vendor || "—"}</td>
+                      <td className={cell}>
+                        {asset.assigned_to ? (
+                          <span className="break-words">{asset.assigned_to}</span>
+                        ) : (
+                          <span className="text-slate-500">Unassigned</span>
+                        )}
+                      </td>
                       <td className={cell + " whitespace-nowrap"}><AssetDates asset={asset} /></td>
                       {isSuperAdmin && (
                         <td className={cell}>
