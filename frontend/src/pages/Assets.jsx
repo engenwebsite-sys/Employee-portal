@@ -207,9 +207,11 @@ export default function Assets() {
   if (canEditAssets) columns.push("Action");
 
   return (
-    <AppShell title="Assets" actions={isSuperAdmin && (
+    <AppShell title="Assets" actions={canEditAssets && (
       <>
-        <button type="button" className={secondary} onClick={() => setShowAccess(true)}>Manage Access</button>
+        {isSuperAdmin && (
+          <button type="button" className={secondary} onClick={() => setShowAccess(true)}>Manage Access</button>
+        )}
         <button type="button" className={primary} onClick={() => openForm()} disabled={loading || Boolean(error)}>
           + Add Asset
         </button>
@@ -291,7 +293,7 @@ export default function Assets() {
           </div>
         )}
       {isSuperAdmin && showAccess && <AssetAccessDialog onClose={() => setShowAccess(false)} />}
-      {dialog && (dialog.asset ? canEditAssets : isSuperAdmin) && (
+      {canEditAssets && dialog && (
         <AssetForm asset={dialog.asset} categories={categories} onSave={saveAsset} onClose={() => setDialog(null)} saving={saving} error={formError} />
       )}
     </AppShell>

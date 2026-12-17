@@ -52,7 +52,7 @@ export default function AssetAccessDialog({ onClose }) {
           <button type="button" disabled={savingId !== null} onClick={onClose}
             className={button + " border-slate-200 text-slate-700 hover:bg-slate-50"}>Close</button>
         </header>
-        <p className="mb-3 text-xs text-slate-600">Choose each employee's access. Edit allows updates to existing assets.</p>
+        <p className="mb-3 text-xs text-slate-600">Choose each employee's access. Edit allows employees to add and update assets.</p>
         <input type="search" aria-label="Search employees" placeholder="Search name, employee code, or email"
           value={search} onChange={(event) => setSearch(event.target.value)} autoFocus
           className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-rose-400" />

@@ -168,7 +168,14 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     edited = client.put(asset_url, headers=signed_in_viewer, json={**laptop, "assigned_to": "Updated by editor"})
     assert edited.status_code == 200, edited.text
     assert edited.json()["assigned_to"] == "Updated by editor"
-    assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
+    editor_created = client.post(
+        api, headers=signed_in_viewer, json={**laptop, "name": "Asset added by editor"},
+    )
+    assert editor_created.status_code == 201, editor_created.text
+    editor_asset_id = editor_created.json()["id"]
+    editor_asset_url = f"{api}/{editor_asset_id}"
+    assert any(row["id"] == editor_asset_id for row in client.get(api, headers=headers["owner"]).json())
+    assert client.delete(editor_asset_url, headers=signed_in_viewer).status_code == 403
     assert client.delete(asset_url, headers=signed_in_viewer).status_code == 403
     assert client.get(access_url, headers=signed_in_viewer).status_code == 403
     assert client.put(viewer_access_url, headers=signed_in_viewer, json=edit_grant).status_code == 403
@@ -180,6 +187,7 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_edit_assets"] is False
     assert client.get(api, headers=signed_in_viewer).status_code == 200
     assert client.put(asset_url, headers=signed_in_viewer, json=laptop).status_code == 403
+    assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
 
     assert client.put(viewer_access_url, headers=headers["owner"], json=edit_grant).status_code == 200
     revoked = client.put(viewer_access_url, headers=headers["super_admin"], json={"can_view_assets": False})
@@ -187,9 +195,11 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert revoked.json()["can_view_assets"] is False
     assert revoked.json()["can_edit_assets"] is False
     assert client.put(asset_url, headers=signed_in_viewer, json=laptop).status_code == 403
+    assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
     assert client.get(api, headers=signed_in_viewer).status_code == 403
-    assert len(client.get(api, headers=headers["owner"]).json()) == 2
+    assert len(client.get(api, headers=headers["owner"]).json()) == 3
+    assert client.delete(editor_asset_url, headers=headers["owner"]).status_code == 204
 
     deleted = client.delete(asset_url, headers=headers["super_admin"])
     assert deleted.status_code == 204, deleted.text

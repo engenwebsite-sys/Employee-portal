@@ -76,7 +76,7 @@ def set_asset_access(employee_id: int, payload: AssetAccessUpdate, db: Database)
     )
 
 
-@router.post("", response_model=HardwareAssetOut, status_code=201, dependencies=[Depends(require_asset_admin)])
+@router.post("", response_model=HardwareAssetOut, status_code=201, dependencies=[Depends(require_asset_editor)])
 def create_asset(payload: HardwareAssetFields, db: Database):
     asset = HardwareAsset(**payload.model_dump())
     db.add(asset)
