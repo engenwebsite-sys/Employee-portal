@@ -40,6 +40,13 @@ class HardwareAssetOut(HardwareAssetFields):
 
 class AssetAccessUpdate(BaseModel):
     can_view_assets: bool
+    can_edit_assets: bool = False
+
+    @model_validator(mode="after")
+    def validate_edit_access(self):
+        if self.can_edit_assets and not self.can_view_assets:
+            raise ValueError("Edit access also requires view access.")
+        return self
 
 
 class AssetAccessEmployee(BaseModel):
@@ -49,3 +56,4 @@ class AssetAccessEmployee(BaseModel):
     email: str
     is_active: bool
     can_view_assets: bool
+    can_edit_assets: bool

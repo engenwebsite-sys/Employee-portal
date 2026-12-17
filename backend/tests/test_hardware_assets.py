@@ -125,6 +125,7 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert roster.headers["Cache-Control"] == "no-store"
     assert [row["employee_id"] for row in roster.json()] == [employee_ids["employee"]]
     assert roster.json()[0]["can_view_assets"] is False
+    assert roster.json()[0]["can_edit_assets"] is False
 
     signed_in_viewer = headers["employee"]
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
@@ -132,6 +133,7 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     granted = client.put(viewer_access_url, headers=headers["owner"], json=grant)
     assert granted.status_code == 200, granted.text
     assert granted.json()["can_view_assets"] is True
+    assert granted.json()["can_edit_assets"] is False
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is True
     assert login(client, emails["employee"]).json()["user"]["can_view_assets"] is True
 
@@ -149,9 +151,42 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
     assert client.post(employee_url + "/reset-password", headers=headers["hr"]).status_code == 403
     assert client.patch(employee_url, headers=headers["hr"], json={"email": "viewer-renamed@nemilink.com"}).status_code == 403
 
+    edit_grant = {"can_view_assets": True, "can_edit_assets": True}
+    assert client.put(viewer_access_url, headers=headers["hr"], json=edit_grant).status_code == 403
+    assert client.put(viewer_access_url, headers=signed_in_viewer, json=edit_grant).status_code == 403
+    assert client.put(
+        viewer_access_url, headers=headers["owner"],
+        json={"can_view_assets": False, "can_edit_assets": True},
+    ).status_code == 422
+    editor = client.put(viewer_access_url, headers=headers["owner"], json=edit_grant)
+    assert editor.status_code == 200, editor.text
+    assert editor.json()["can_edit_assets"] is True
+    assert client.get(access_url, headers=headers["owner"]).json()[0]["can_edit_assets"] is True
+    assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_edit_assets"] is True
+    assert login(client, emails["employee"]).json()["user"]["can_edit_assets"] is True
+    assert client.get(api, headers=signed_in_viewer).status_code == 200
+    edited = client.put(asset_url, headers=signed_in_viewer, json={**laptop, "assigned_to": "Updated by editor"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["assigned_to"] == "Updated by editor"
+    assert client.post(api, headers=signed_in_viewer, json=laptop).status_code == 403
+    assert client.delete(asset_url, headers=signed_in_viewer).status_code == 403
+    assert client.get(access_url, headers=signed_in_viewer).status_code == 403
+    assert client.put(viewer_access_url, headers=signed_in_viewer, json=edit_grant).status_code == 403
+
+    downgraded = client.put(viewer_access_url, headers=headers["owner"], json=grant)
+    assert downgraded.status_code == 200
+    assert downgraded.json()["can_view_assets"] is True
+    assert downgraded.json()["can_edit_assets"] is False
+    assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_edit_assets"] is False
+    assert client.get(api, headers=signed_in_viewer).status_code == 200
+    assert client.put(asset_url, headers=signed_in_viewer, json=laptop).status_code == 403
+
+    assert client.put(viewer_access_url, headers=headers["owner"], json=edit_grant).status_code == 200
     revoked = client.put(viewer_access_url, headers=headers["super_admin"], json={"can_view_assets": False})
     assert revoked.status_code == 200, revoked.text
     assert revoked.json()["can_view_assets"] is False
+    assert revoked.json()["can_edit_assets"] is False
+    assert client.put(asset_url, headers=signed_in_viewer, json=laptop).status_code == 403
     assert client.get("/api/v1/me", headers=signed_in_viewer).json()["can_view_assets"] is False
     assert client.get(api, headers=signed_in_viewer).status_code == 403
     assert len(client.get(api, headers=headers["owner"]).json()) == 2
@@ -167,3 +202,4 @@ def test_hardware_inventory_is_restricted_to_super_admins(client, monkeypatch):
         employee_user.is_active = False
         db.commit()
     assert client.put(viewer_access_url, headers=headers["owner"], json=grant).status_code == 409
+    assert client.put(viewer_access_url, headers=headers["owner"], json=edit_grant).status_code == 409

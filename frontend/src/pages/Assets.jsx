@@ -98,6 +98,7 @@ function AssetDates({ asset }) {
 export default function Assets() {
   const { user, refreshUser } = useAuth();
   const isSuperAdmin = Boolean(user?.is_super_admin);
+  const canEditAssets = isSuperAdmin || Boolean(user?.can_edit_assets);
   const [assets, setAssets] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -181,6 +182,7 @@ export default function Assets() {
       setDialog(null);
     } catch (failure) {
       setFormError(failure.message || "Could not save the asset.");
+      if (failure.status === 403) void refreshUser().catch(() => {});
     } finally {
       setSaving(false);
     }
@@ -202,7 +204,7 @@ export default function Assets() {
   }
 
   const columns = ["Asset", "Category", "Type", "Vendor", "Assigned To", "Dates"];
-  if (isSuperAdmin) columns.push("Action");
+  if (canEditAssets) columns.push("Action");
 
   return (
     <AppShell title="Assets" actions={isSuperAdmin && (
@@ -267,15 +269,17 @@ export default function Assets() {
                         )}
                       </td>
                       <td className={cell + " whitespace-nowrap"}><AssetDates asset={asset} /></td>
-                      {isSuperAdmin && (
+                      {canEditAssets && (
                         <td className={cell}>
                           <div className="flex items-center gap-2">
                             <button type="button" className={secondary} disabled={deletingAssetId === asset.id}
                               onClick={() => openForm(asset)} aria-label={"Edit " + asset.name}>Edit</button>
-                            <button type="button" className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                              disabled={deletingAssetId !== null} onClick={() => deleteAsset(asset)} aria-label={"Delete " + asset.name}>
-                              {deletingAssetId === asset.id ? "Deleting…" : "Delete"}
-                            </button>
+                            {isSuperAdmin && (
+                              <button type="button" className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                disabled={deletingAssetId !== null} onClick={() => deleteAsset(asset)} aria-label={"Delete " + asset.name}>
+                                {deletingAssetId === asset.id ? "Deleting…" : "Delete"}
+                              </button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -287,7 +291,7 @@ export default function Assets() {
           </div>
         )}
       {isSuperAdmin && showAccess && <AssetAccessDialog onClose={() => setShowAccess(false)} />}
-      {isSuperAdmin && dialog && (
+      {dialog && (dialog.asset ? canEditAssets : isSuperAdmin) && (
         <AssetForm asset={dialog.asset} categories={categories} onSave={saveAsset} onClose={() => setDialog(null)} saving={saving} error={formError} />
       )}
     </AppShell>

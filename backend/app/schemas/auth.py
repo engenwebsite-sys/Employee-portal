@@ -51,6 +51,7 @@ class UserOut(BaseModel):
     is_active: bool
     is_super_admin: bool = False
     can_view_assets: bool = False
+    can_edit_assets: bool = False
     must_change_password: bool
     last_login_at: Optional[datetime] = None
     employee: Optional[EmployeeOut] = None

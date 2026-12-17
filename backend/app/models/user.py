@@ -29,6 +29,7 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('employee', 'manager', 'hr')", name="role_valid"),
+        CheckConstraint("NOT asset_edit_access OR asset_view_access", name="asset_edit_requires_view"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -40,6 +41,7 @@ class User(Base):
         Boolean, server_default=text("true")
     )
     asset_view_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    asset_edit_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     session_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Existing accounts start with a null status until they sign in with Microsoft.
@@ -69,6 +71,10 @@ class User(Base):
     @property
     def can_view_assets(self) -> bool:
         return self.is_super_admin or bool(self.asset_view_access and self.employee is not None)
+
+    @property
+    def can_edit_assets(self) -> bool:
+        return self.is_super_admin or bool(self.can_view_assets and self.asset_edit_access)
 
 
 class RefreshToken(Base):

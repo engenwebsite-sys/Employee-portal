@@ -27,12 +27,13 @@ export default function AssetAccessDialog({ onClose }) {
   const visibleEmployees = employees.filter((employee) => [employee.name, employee.employee_code, employee.email]
     .some((value) => value.toLowerCase().includes(query)));
 
-  async function setAccess(employee) {
+  async function setAccess(employee, mode) {
     setSavingId(employee.employee_id);
     setError("");
     try {
       const saved = await api("/assets/access/" + employee.employee_id, {
-        method: "PUT", body: { can_view_assets: !employee.can_view_assets },
+        method: "PUT",
+        body: { can_view_assets: mode !== "none", can_edit_assets: mode === "edit" },
       });
       setEmployees((current) => current.map((entry) => entry.employee_id === saved.employee_id ? saved : entry));
     } catch (failure) {
@@ -51,7 +52,7 @@ export default function AssetAccessDialog({ onClose }) {
           <button type="button" disabled={savingId !== null} onClick={onClose}
             className={button + " border-slate-200 text-slate-700 hover:bg-slate-50"}>Close</button>
         </header>
-        <p className="mb-3 text-xs text-slate-600">Grant employees read-only access to the full hardware inventory.</p>
+        <p className="mb-3 text-xs text-slate-600">Choose each employee's access. Edit allows updates to existing assets.</p>
         <input type="search" aria-label="Search employees" placeholder="Search name, employee code, or email"
           value={search} onChange={(event) => setSearch(event.target.value)} autoFocus
           className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-rose-400" />
@@ -68,16 +69,19 @@ export default function AssetAccessDialog({ onClose }) {
                     <div className="text-xs text-slate-600">
                       {employee.employee_code} · {employee.email}{employee.is_active ? "" : " · Inactive"}
                     </div>
-                    {employee.can_view_assets && <div className="text-xs font-semibold text-emerald-700">View only</div>}
                   </div>
-                  <button type="button" onClick={() => setAccess(employee)}
-                    aria-label={(employee.can_view_assets ? "Revoke access for " : "Grant view access to ") + employee.name}
-                    disabled={savingId !== null || (!employee.is_active && !employee.can_view_assets)}
-                    className={button + (employee.can_view_assets
-                      ? " border-rose-200 text-rose-700 hover:bg-rose-50"
-                      : " border-slate-200 text-slate-700 hover:bg-slate-50")}>
-                    {savingId === employee.employee_id ? "Saving…" : employee.can_view_assets ? "Revoke access" : "Grant view access"}
-                  </button>
+                  <div className="flex min-w-32 flex-col gap-1">
+                    <select aria-label={"Assets access for " + employee.name}
+                      value={employee.can_edit_assets ? "edit" : employee.can_view_assets ? "view" : "none"}
+                      onChange={(event) => setAccess(employee, event.target.value)}
+                      disabled={savingId !== null || (!employee.is_active && !employee.can_view_assets)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 disabled:opacity-50">
+                      <option value="none">No Access</option>
+                      <option value="view" disabled={!employee.is_active}>View Only</option>
+                      <option value="edit" disabled={!employee.is_active}>Edit</option>
+                    </select>
+                    {savingId === employee.employee_id && <span role="status" className="text-xs text-slate-500">Saving…</span>}
+                  </div>
                 </li>
               ))}
             </ul>
